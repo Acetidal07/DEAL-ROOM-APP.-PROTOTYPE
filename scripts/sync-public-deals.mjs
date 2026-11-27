@@ -3,9 +3,29 @@ import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {publicPage, salePages} from '../lib/public-page.mjs';
 import {publicListings} from '../lib/public-discounts.mjs';
+import {serializeCatalogue} from '../lib/catalog.mjs';
 
 const output = fileURLToPath(new URL('../dist/public-deals.js', import.meta.url));
 const prefix = 'window.DEALROOM_PUBLIC_DEALS = ';
+const catalogFile=path.join(path.dirname(output),'catalog.js');
+function parseCatalogue(text){
+  const match=text.match(/window\.DEALROOM_CATALOG\s*=\s*([\s\S]*);\s*$/);
+  const catalogue=JSON.parse(match?.[1]);
+  if(catalogue.version!==1 || !Array.isArray(catalogue.products))throw Error('Invalid catalogue');
+  return catalogue;
+}
+export async function archiveListings(products,previousDeployment=[]){
+  const catalogue=parseCatalogue(await fs.readFile(catalogFile,'utf8'));
+  const items=new Map();
+  for(const item of [...catalogue.products,...previousDeployment,...products]){
+    const old=items.get(item.id);
+    if(!old || Date.parse(item.checkedAt)>=Date.parse(old.checkedAt))items.set(item.id,item);
+  }
+  catalogue.products=[...items.values()];
+  const temp=catalogFile+'.'+process.pid+'.tmp';
+  await fs.writeFile(temp,serializeCatalogue(catalogue));
+  await fs.rename(temp,catalogFile);
+}
 function parseSnapshot(text) {
   if (!text.startsWith(prefix)) throw Error('Unrecognised public discount snapshot');
   const snapshot=JSON.parse(text.slice(prefix.length).trim().replace(/;$/, ''));
@@ -34,8 +54,14 @@ export async function refreshPublicDeals(retailer) {
   }
   try {
     let prior = await readSnapshot();
+    const bundled=prior.sources.flatMap(s=>s.products);
+    let previousDeployment=[];
     const host=process.env.VERCEL_PROJECT_PRODUCTION_URL;
     if(process.env.VERCEL && host && /^[\w.-]+$/.test(host)){
+      try{
+        const response=await fetch('https://'+host+'/catalog.js',{redirect:'error',signal:AbortSignal.timeout(15000)});
+        if(response.ok) previousDeployment=parseCatalogue(await response.text()).products;
+      }catch{console.warn('Previous catalogue unavailable. Using bundled listings.');}
       try{
         const response=await fetch('https://'+host+'/public-deals.js',{redirect:'error',signal:AbortSignal.timeout(10000)});
         if(response.ok){
@@ -69,6 +95,7 @@ export async function refreshPublicDeals(retailer) {
       if (store.retailer === 'Jumia') await new Promise(resolve => setTimeout(resolve,1200));
     }
     const updatedAt=new Date().toISOString();
+    await archiveListings([...bundled,...prior.sources.flatMap(s=>s.products),...sources.flatMap(s=>s.products)],previousDeployment);
     const json = JSON.stringify({updatedAt, sources}).replaceAll('<','\\u003c');
     const temp = output + '.' + process.pid + '.tmp';
     await fs.writeFile(temp,prefix + json + ';\n');
