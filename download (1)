@@ -1,0 +1,14 @@
+.qa-browser*/
+browser-results.html
+browser-log.txt
+mobile-log.txt
+desktop-log.txt
+.source-inspect/
+imports/
+dist/public-deals.js.lock
+dist/public-deals.js.*.tmp
+preview-*.png
+*.tar.gz
+node_modules/
+.accounts/
+.env

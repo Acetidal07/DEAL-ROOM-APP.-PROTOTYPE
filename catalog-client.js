@@ -31,4 +31,10 @@ function mergeSearchProducts(products) {
   }
   DEALS.splice(0,DEALS.length,...combined.values());
 }
+function priceAgeLabel(product){
+ const checked=Date.parse(product.checkedAt);
+ if(Number.isFinite(checked) && Date.now()-checked<86400000)return '';
+ const label=Number.isFinite(checked)?'Last seen '+new Date(checked).toLocaleDateString():'Price check pending';
+ return '<div class="product-shipping">'+label+' · confirm at store</div>';
+}
 function productDestination(deal){return deal.productUrl}

@@ -4,6 +4,20 @@ const RETAILERS={Jumia:{search:'https://www.jumia.com.gh/catalog/?q=',colour:'#f
 const DEALS=[];
 function dealDiscount(deal){return deal.previous>deal.price?Math.round((1-deal.price/deal.previous)*100):0}
 const wordCache = new WeakMap();
+const productAliases = [
+ ['usb flash drive','pen drive','pendrive','flashdrive','thumb drive','usb stick','memory stick','flash disk','flash drive'],
+ ['game controller','gaming controller','gamepad','game pad','joystick','joy stick','joypad']
+];
+function aliasText(value){
+ return String(value).toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+}
+function storeQuery(value){
+ const query=aliasText(value);
+ for(const group of productAliases){
+   if(group.some(alias=>query===alias || query===alias+'s' || (query.length>=4 && alias.startsWith(query))))return group[0];
+ }
+ return value;
+}
 function searchWords(text) {
  const plain=String(text||'').normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f]/g,'')
    .replace(/\b(?:power[\s-]*banks?|portable chargers?)\b/g,'powerbank')
@@ -21,18 +35,24 @@ function searchWords(text) {
 function productTerms(d) {
  if(!wordCache.has(d)){
    const title=searchWords(d.name);
-   wordCache.set(d,{title,words:new Set([...title,...searchWords([d.brand,d.retailer,d.category].filter(Boolean).join(' '))])});
+   let name=' '+aliasText(d.name)+' ';
+   if(/\bcontroller\b/.test(name) && /\b(?:ps[2-5]|xbox|playstation|nintendo)\b/.test(name))name+='game controller ';
+   const aliases=productAliases.filter(group=>group.some(alias=>name.includes(' '+alias+' ')||name.includes(' '+alias+'s '))).flat();
+   const words=new Set([...title,...aliasText(d.name).split(' '),...searchWords(aliases.join(' ')),...searchWords([d.brand,d.retailer,d.category].filter(Boolean).join(' '))]);
+   wordCache.set(d,{title,words,prefixWords:[...words]});
  }
  return wordCache.get(d);
 }
 function matchScore(d,terms) {
  if(!terms.length)return 1;
- const {words,title}=productTerms(d);
- if(!terms.every(t=>words.has(t)))return 0;
+ const {words,title,prefixWords}=productTerms(d);
+ if(!terms.every(t=>words.has(t))){
+   return terms.every(t=>words.has(t)||prefixWords.some(word=>word.startsWith(t)))?1:0;
+ }
  // A laptop bag can mention a laptop as often as the computer itself.
  if(terms.length===1 && ['laptop','phone','tablet'].includes(terms[0]) && /\b(case|cover|sleeve|bag|backpack|stand|holder|protector|adapter|charger)\b/i.test(d.name))return 1;
- if(!terms.every(t=>title.includes(t)))return 1;
- return title.join(' ').includes(terms.join(' '))?3:2;
+ if(!terms.every(t=>title.includes(t)))return 2;
+ return title.join(' ').includes(terms.join(' '))?4:3;
 }
 function featuredOrder(items) {
  const sale=[], regular=[];
@@ -45,16 +65,21 @@ function featuredOrder(items) {
  }
  return result;
 }
+function itemQueries(query,listMode){
+ const text=String(query||'').trim();
+ if(!listMode)return text?[text]:[];
+ return [...new Set(text.split(/[,;\n]+|\s+(?:and|or)\s+/i).map(item=>item.trim()).filter(Boolean))];
+}
 function filterDeals(deals,filters,saved=[]){
- const terms=searchWords(filters.query);
- const groups=[[],[],[],[]];
+ const queries=itemQueries(filters.query,filters.listMode).map(searchWords).filter(words=>words.length);
+ const groups=[[],[],[],[],[]];
  for(const d of deals){
    if(filters.view==='saved' && !saved.includes(d.id))continue;
    if(filters.view!=='saved' && filters.scope==='sales' && !currentDiscount(d))continue;
    if(filters.category && filters.category!=='all' && d.category!==filters.category)continue;
    if(filters.retailer && d.retailer!==filters.retailer)continue;
    if(filters.max!=null && ((d.currency||'GHS')!=='GHS' || d.price>filters.max))continue;
-   const relevance=matchScore(d,terms);
+   const relevance=queries.length?Math.max(...queries.map(terms=>matchScore(d,terms))):1;
    if(relevance)groups[relevance].push(d);
  }
  const ranked=groups.reverse();
@@ -66,5 +91,5 @@ function filterDeals(deals,filters,saved=[]){
  }
  return result;
 }
-function listMatches(list){return filterDeals(DEALS,{scope:'all',category:list.category,query:list.query,max:list.budget})}
+function listMatches(list){return filterDeals(DEALS,{scope:'all',listMode:true,category:list.category,query:list.query,max:list.budget})}
 function retailerSearch(name,query){const r=RETAILERS[name];if(!r)throw Error('Unsupported retailer');if(name==='AliExpress')return r.search+encodeURIComponent(query.trim().replace(/\s+/g,'-'))+'.html';return r.search+encodeURIComponent(query)+(name==='SHEIN'?'/':'')}

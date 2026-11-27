@@ -25,14 +25,15 @@ function renderSearchCoverage(results){
  const counts=new Map();
  for(const p of results)counts.set(p.retailer,(counts.get(p.retailer)||0)+1);
  const stores=filters.retailer?[filters.retailer]:Object.keys(RETAILERS);
- area.innerHTML='<div>'+stores.map(r=>counts.has(r)?'<span>'+esc(r)+' <b>'+counts.get(r)+'</b></span>':'<a target="_blank" rel="noopener noreferrer" href="'+esc(retailerSearch(r,query))+'">'+esc(r)+' · search store</a>').join('')+'</div>';
+ const items=itemQueries(query,filters.listMode);
+ area.innerHTML='<div>'+stores.map(r=>counts.has(r)?'<span>'+esc(r)+' <b>'+counts.get(r)+'</b></span>':items.map(item=>'<a target="_blank" rel="noopener noreferrer" href="'+esc(retailerSearch(r,item))+'">'+esc(r)+' · '+(items.length>1?esc(item):'search store')+'</a>').join(' ')).join('')+'</div>';
  const message=document.createElement('p');
  if(statuses?.pending)message.textContent='Checking AliExpress and Temu…';
  else if(statuses?.message)message.textContent=statuses.message;
  else message.textContent='Matches in the catalogue. Search stores to check AliExpress and Temu for more.';
  area.append(message);
  const remote=$('#search-stores');
- remote.disabled=Boolean(statuses?.pending)||query.length<2||query.length>80;
+ remote.disabled=Boolean(statuses?.pending)||!items.some(item=>item.length>=2&&item.length<=80);
  if(!results.length && (filters.category!=='all'||filters.retailer||filters.max!=null||filters.scope==='sales')){
    const broaden=document.createElement('button');
    broaden.className='text-button';broaden.textContent='Search all products for “'+query+'”';
@@ -42,17 +43,29 @@ function renderSearchCoverage(results){
 }
 async function searchStores(){
  const query=filters.query.trim();
- if(query.length<2||query.length>80){toast('Enter a product name of 2 to 80 characters.');return;}
+ const items=itemQueries(query,filters.listMode).filter(item=>item.length>=2&&item.length<=80);
+ if(!items.length){toast('Enter a product name of 2 to 80 characters.');return;}
  const seq=++searchRequest;
  searchReport={query,pending:true};render();
  try{
-   const response=await fetch('/api/search?q='+encodeURIComponent(query));
+   const storesChecked=new Map();
+   let incomplete=false;
+   for(const item of items){
+   if(seq!==searchRequest||filters.query.trim()!==query)return;
+   const response=await fetch('/api/search?q='+encodeURIComponent(storeQuery(item)));
+   if(items.length>1&&!response.ok){incomplete=true;continue;}
    if(!response.ok)throw Error('Store search is unavailable. Catalogue matches are still shown.');
    const {stores}=await response.json();
    if(seq!==searchRequest)return;
-   for(const store of stores)mergeSearchProducts(store.products);
+   for(const store of stores){
+     mergeSearchProducts(store.products);
+     if(store.status==='unavailable')incomplete=true;
+     if(!storesChecked.has(store.retailer)||store.status==='checked')storesChecked.set(store.retailer,store.status);
+   }
+   }
+   document.dispatchEvent(new Event('catalogue-search-updated'));
    const labels={checked:' checked',recent:' recently checked',unavailable:' unavailable'};
-   searchReport={query,message:stores.map(s=>s.retailer+labels[s.status]).join(' · ')+'. Results include catalogue matches.'};
+   searchReport={query,message:[...storesChecked].map(([name,status])=>name+labels[status]).join(' · ')+(incomplete?' Some lookups were unavailable.':'')+' Results include catalogue matches.'};
  }catch{
    if(seq!==searchRequest)return;
    searchReport={query,message:'Store search is unavailable. Showing catalogue matches.'};
@@ -71,7 +84,7 @@ function initComparison(){
    if(term.length<3 || term.length>80 || filters.view!=='discover')return;
    timer=setTimeout(()=>{
      if(filters.view==='discover' && filters.query.trim()===term && searchReport?.query!==term &&
-        (!filters.retailer || ['AliExpress','Temu'].includes(filters.retailer)) && filterDeals(DEALS,filters).length<12)void searchStores();
+        (!filters.retailer || ['AliExpress','Temu'].includes(filters.retailer)) && (filters.sort==='price-low'||filterDeals(DEALS,filters).length<12))void searchStores();
    },900);
  });
  document.addEventListener('click',e=>{
@@ -84,6 +97,6 @@ function initComparison(){
    render();document.querySelector('[data-compare="'+CSS.escape(id)+'"]')?.focus({preventScroll:true});
  });
  fetch('/api/search/index').then(r=>r.ok?r.json():null).then(data=>{
-   if(data?.products?.length){mergeSearchProducts(data.products);render();counts();if(filters.view==='lists')renderLists();}
+   if(data?.products?.length){mergeSearchProducts(data.products);document.dispatchEvent(new Event('catalogue-search-updated'));render();counts();if(filters.view==='lists')renderLists();}
  }).catch(()=>{});
 }

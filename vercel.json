@@ -1,0 +1,12 @@
+{
+  "framework": null,
+  "outputDirectory": "dist",
+  "buildCommand": "node scripts/sync-public-deals.mjs",
+  "crons": [{ "path": "/api/refresh-prices", "schedule": "0 3 * * *" }],
+  "rewrites": [{ "source": "/api/search/index", "destination": "/api/search?index=1" }],
+  "headers": [{ "source": "/public-deals.js", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }],
+  "functions": {
+    "api/discounts.mjs": { "maxDuration": 60 },
+    "api/search.mjs": { "maxDuration": 60 }
+  }
+}

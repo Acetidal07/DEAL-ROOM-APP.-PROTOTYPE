@@ -1,0 +1,13 @@
+{
+  "name": "dealroom",
+  "private": true,
+  "scripts": {
+    "start": "node scripts/preview.mjs"
+  },
+  "engines": {
+    "node": ">=22.16.0"
+  },
+  "dependencies": {
+    "google-auth-library": "^10.9.1"
+  }
+}

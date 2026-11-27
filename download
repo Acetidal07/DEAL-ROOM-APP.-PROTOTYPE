@@ -1,0 +1,11 @@
+.accounts/
+.env*
+.qa-browser*/
+.source-inspect/
+imports/
+node_modules/
+*.log
+*-log.txt
+browser-results.html
+preview-*.png
+.agents/

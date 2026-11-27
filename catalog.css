@@ -22,3 +22,5 @@
 .compared h3 { font-size:1rem; margin:.35rem 0; overflow-wrap:anywhere; }
 @media(max-width:600px) { .search-row { flex-wrap:wrap; } .search-row .search { flex:1 0 100%; } #search-stores { margin-right:auto; } }
 .mini-product img,.compared img,.real-thumbnails img { object-fit:contain; background:white; } .product-photo .open-product { position:absolute; inset:0; }
+@media (pointer:coarse) { .save-button { width:44px; height:44px; } .product-button,.compare-toggle { min-height:44px; } }
+.hero-art .feature-product[hidden],.hero-art .mini-product[hidden]{display:none}
