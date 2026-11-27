@@ -1,4 +1,40 @@
 (() => {
+  const rateCache='dealroom-ghs-rates-v1';
+  let retryAfter=0;
+  let loadingRates=false;
+  function redrawPrices(){
+    render();
+    counts();
+    renderPriceOverview();
+    if(filters.view==='lists')renderLists();
+    if(!dialog.open)return;
+    const id=dialog.querySelector('[data-price-item]')?.dataset.priceItem;
+    if(id && combined.has(id))detail(id);
+    else if(dialog.querySelector('.compared'))comparisonView();
+  }
+  async function refreshRates(){
+    if(document.hidden || loadingRates || usableQuote(exchangeQuote))return;
+    if(exchangeQuote){exchangeQuote=null;redrawPrices();}
+    if(Date.now()<retryAfter)return;
+    loadingRates=true;
+    try {
+      let quote;
+      try {quote=JSON.parse(localStorage.getItem(rateCache));} catch {}
+      if(!usableQuote(quote)){
+        const response=await fetch('https://open.er-api.com/v6/latest/GHS',{cache:'no-store',signal:AbortSignal.timeout(12000)});
+        if(!response.ok)throw Error('Rate request failed');
+        quote=await response.json();
+        if(!usableQuote(quote))throw Error('Invalid exchange rates');
+        try {localStorage.setItem(rateCache,JSON.stringify(quote));} catch {}
+      }
+      exchangeQuote=quote;
+      redrawPrices();
+    } catch {retryAfter=Date.now()+300000;}
+    finally {loadingRates=false;}
+  }
+  document.addEventListener('visibilitychange',refreshRates);
+  setInterval(refreshRates,60000);
+  void refreshRates();
   let version = window.DEALROOM_PUBLIC_DEALS?.updatedAt;
   let running = false;
   async function checkPrices() {

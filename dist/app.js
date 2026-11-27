@@ -3,7 +3,13 @@ const icons={compass:'<circle cx="12" cy="12" r="9"/><path d="m16 8-2.5 5.5L8 16
 const icon=name=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]||icons.spark}</svg>`;
 function hydrate(root=document){root.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=icon(el.dataset.icon))}hydrate();
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const money=(n,currency='GHS')=>(currency==='GHS'?'Ghc':currency)+' '+n.toLocaleString('en-GH',{maximumFractionDigits:2});
+const priceNumber=new Intl.NumberFormat('en-GH',{maximumFractionDigits:2});
+function money(amount,currency='GHS'){
+ const original=(currency==='GHS'?'Ghc':currency)+' '+priceNumber.format(amount);
+ if(currency==='GHS')return original;
+ const estimate=cediValue(amount,currency);
+ return Number.isFinite(estimate)?'≈ Ghc '+priceNumber.format(estimate)+' ('+original+')':original;
+}
 const STORAGE='dealroom-mvp-v1';let sessionOnly=false;
 function validateState(value){if(!value||!Array.isArray(value.saved)||!Array.isArray(value.lists)||value.lists.length>100)throw Error('Invalid backup');return {saved:[...new Set(value.saved.filter(id=>typeof id==='string'&&id.length<=200))],lists:value.lists.filter(l=>typeof l.id==='string'&&typeof l.name==='string'&&l.name.length<=80&&typeof l.query==='string'&&l.query.length<=120&&CATEGORIES.some(c=>c.id===l.category)&&Number.isFinite(l.budget)&&l.budget>=0).map(l=>({id:l.id,name:l.name,query:l.query,category:l.category,budget:l.budget})),campus:typeof value.campus==='string'?value.campus.slice(0,80):'Ghana'}}
 function readGuestState(){try{const stored=localStorage.getItem(STORAGE);if(stored)return validateState(JSON.parse(stored))}catch{sessionOnly=true}return {saved:[],lists:[],campus:'Ghana'}}

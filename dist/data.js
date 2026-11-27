@@ -70,6 +70,16 @@ function itemQueries(query,listMode){
  if(!listMode)return text?[text]:[];
  return [...new Set(text.split(/[,;\n]+|\s+(?:and|or)\s+/i).map(item=>item.trim()).filter(Boolean))];
 }
+let exchangeQuote=null;
+function usableQuote(quote){
+ return quote?.result==='success' && quote.base_code==='GHS' && quote.rates?.GHS===1 &&
+   quote.time_next_update_unix*1000>Date.now() && Number.isFinite(quote.rates.USD) && quote.rates.USD>0;
+}
+function cediValue(amount,currency='GHS'){
+ if(currency==='GHS')return amount;
+ const rate=exchangeQuote?.rates[currency];
+ return Number.isFinite(rate)&&rate>0&&usableQuote(exchangeQuote)?amount/rate:Infinity;
+}
 function filterDeals(deals,filters,saved=[]){
  const queries=itemQueries(filters.query,filters.listMode).map(searchWords).filter(words=>words.length);
  const groups=[[],[],[],[],[]];
@@ -78,13 +88,14 @@ function filterDeals(deals,filters,saved=[]){
    if(filters.view!=='saved' && filters.scope==='sales' && !currentDiscount(d))continue;
    if(filters.category && filters.category!=='all' && d.category!==filters.category)continue;
    if(filters.retailer && d.retailer!==filters.retailer)continue;
-   if(filters.max!=null && ((d.currency||'GHS')!=='GHS' || d.price>filters.max))continue;
+   if(filters.max!=null && cediValue(d.price,d.currency)>filters.max)continue;
    const relevance=queries.length?Math.max(...queries.map(terms=>matchScore(d,terms))):1;
    if(relevance)groups[relevance].push(d);
  }
  const ranked=groups.reverse();
  const result=filters.sort==='recommended'?ranked.flatMap(featuredOrder):ranked.flat();
- if(filters.sort==='price-low')result.sort((a,b)=>{const ac=a.currency||'GHS',bc=b.currency||'GHS';return ac===bc?a.price-b.price:ac==='GHS'?-1:bc==='GHS'?1:ac.localeCompare(bc)});
+ if(filters.sort==='price-low')result.sort((a,b)=>cediValue(a.price,a.currency)-cediValue(b.price,b.currency) ||
+   (a.currency===b.currency?a.price-b.price:String(a.currency).localeCompare(String(b.currency))));
  if(filters.sort==='discount'){
    const percent=d=>typeof currentDiscount==='function'&&!currentDiscount(d)?0:dealDiscount(d);
    result.sort((a,b)=>percent(b)-percent(a));
